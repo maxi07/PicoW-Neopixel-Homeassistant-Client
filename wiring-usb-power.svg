@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1000" viewBox="0 0 1200 1000" role="img" aria-labelledby="title description">
+  <title id="title">Pico W and NeoPixel wiring with USB power</title>
+  <desc id="description">Top view of a Pico W powered through USB. Physical pin 40, VBUS, supplies 5 volts to the NeoPixel strip. Physical pin 34, GP28, connects through a recommended resistor to the strip data input. Physical pin 3, ground, connects to the strip ground. No separate LED power supply is connected.</desc>
+  <rect width="1200" height="1000" fill="#f6f8fa"/>
+  <g font-family="Arial, Helvetica, sans-serif">
+    <text x="50" y="46" font-size="26" font-weight="bold" fill="#17212b">Pico W + NeoPixel: USB-powered wiring</text>
+
+    <rect x="95" y="145" width="410" height="730" rx="20" fill="#176a4b" stroke="#104936" stroke-width="3"/>
+    <rect x="250" y="100" width="100" height="61" rx="6" fill="#c6ced3" stroke="#67757e" stroke-width="3"/>
+    <rect x="266" y="101" width="68" height="18" rx="3" fill="#66757e"/>
+    <text x="300" y="138" text-anchor="middle" font-size="16" font-weight="bold" fill="#17212b">USB</text>
+    <text x="300" y="455" text-anchor="middle" font-size="24" font-weight="bold" fill="#d9f0e2">PICO W</text>
+    <rect x="253" y="505" width="94" height="112" rx="8" fill="#bdc7be" stroke="#dce8df" stroke-width="2"/>
+    <text x="300" y="568" text-anchor="middle" font-size="14" fill="#314239">Wi-Fi</text>
+
+    <g fill="#e1cf9d" stroke="#604e2c" stroke-width="2">
+      <circle cx="110" cy="190" r="7"/><circle cx="110" cy="224" r="7"/>
+      <circle cx="110" cy="292" r="7"/><circle cx="110" cy="326" r="7"/>
+      <circle cx="110" cy="360" r="7"/><circle cx="110" cy="394" r="7"/>
+      <circle cx="110" cy="428" r="7"/><circle cx="110" cy="462" r="7"/>
+      <circle cx="110" cy="496" r="7"/><circle cx="110" cy="530" r="7"/>
+      <circle cx="110" cy="564" r="7"/><circle cx="110" cy="598" r="7"/>
+      <circle cx="110" cy="632" r="7"/><circle cx="110" cy="666" r="7"/>
+      <circle cx="110" cy="700" r="7"/><circle cx="110" cy="734" r="7"/>
+      <circle cx="110" cy="768" r="7"/><circle cx="110" cy="802" r="7"/>
+      <circle cx="110" cy="836" r="7"/>
+      <circle cx="490" cy="224" r="7"/><circle cx="490" cy="258" r="7"/>
+      <circle cx="490" cy="292" r="7"/><circle cx="490" cy="326" r="7"/>
+      <circle cx="490" cy="360" r="7"/><circle cx="490" cy="428" r="7"/>
+      <circle cx="490" cy="462" r="7"/><circle cx="490" cy="496" r="7"/>
+      <circle cx="490" cy="530" r="7"/><circle cx="490" cy="564" r="7"/>
+      <circle cx="490" cy="598" r="7"/><circle cx="490" cy="632" r="7"/>
+      <circle cx="490" cy="666" r="7"/><circle cx="490" cy="700" r="7"/>
+      <circle cx="490" cy="734" r="7"/><circle cx="490" cy="768" r="7"/>
+      <circle cx="490" cy="802" r="7"/><circle cx="490" cy="836" r="7"/>
+    </g>
+    <g fill="#f4fbf6" font-size="15">
+      <text x="126" y="195">1  GP0</text><text x="126" y="229">2  GP1</text>
+      <text x="126" y="263" font-weight="bold">3  GND</text><text x="126" y="297">4  GP2</text>
+      <text x="126" y="331">5  GP3</text><text x="126" y="365">6  GP4</text>
+      <text x="126" y="399">7  GP5</text><text x="126" y="433">8  GND</text>
+      <text x="126" y="467">9  GP6</text><text x="126" y="501">10  GP7</text>
+      <text x="126" y="535">11  GP8</text><text x="126" y="569">12  GP9</text>
+      <text x="126" y="603">13  GND</text><text x="126" y="637">14  GP10</text>
+      <text x="126" y="671">15  GP11</text><text x="126" y="705">16  GP12</text>
+      <text x="126" y="739">17  GP13</text><text x="126" y="773">18  GND</text>
+      <text x="126" y="807">19  GP14</text><text x="126" y="841">20  GP15</text>
+    </g>
+    <g fill="#f4fbf6" font-size="15" text-anchor="end">
+      <text x="474" y="195" font-weight="bold">VBUS  40</text><text x="474" y="229">VSYS  39</text>
+      <text x="474" y="263">GND  38</text><text x="474" y="297">3V3_EN  37</text>
+      <text x="474" y="331">3V3(OUT)  36</text><text x="474" y="365">ADC_VREF  35</text>
+      <text x="474" y="399" font-weight="bold">GP28 / ADC2  34</text><text x="474" y="433">AGND  33</text>
+      <text x="474" y="467">GP27 / ADC1  32</text><text x="474" y="501">GP26 / ADC0  31</text>
+      <text x="474" y="535">RUN  30</text><text x="474" y="569">GP22  29</text>
+      <text x="474" y="603">GND  28</text><text x="474" y="637">GP21  27</text>
+      <text x="474" y="671">GP20  26</text><text x="474" y="705">GP19  25</text>
+      <text x="474" y="739">GP18  24</text><text x="474" y="773">GND  23</text>
+      <text x="474" y="807">GP17  22</text><text x="474" y="841">GP16  21</text>
+    </g>
+
+    <rect x="750" y="320" width="280" height="240" rx="14" fill="#fff" stroke="#8796a2" stroke-width="2"/>
+    <text x="890" y="354" text-anchor="middle" font-size="20" font-weight="bold" fill="#17212b">NeoPixel strip</text>
+    <text x="880" y="380" text-anchor="middle" font-size="15" fill="#b3261e">+5V</text>
+    <text x="770" y="425" font-size="16" font-weight="bold" fill="#176a4b">DIN</text>
+    <text x="1010" y="505" text-anchor="end" font-size="16" font-weight="bold" fill="#263238">GND</text>
+    <rect x="850" y="410" width="55" height="55" rx="5" fill="#e8ebee" stroke="#8796a2"/>
+    <circle cx="877.5" cy="437.5" r="16" fill="#f9f0a3" stroke="#b3a56c"/>
+    <text x="890" y="537" text-anchor="middle" font-size="15" fill="#425466">Connect to the input end →</text>
+
+    <g fill="none" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M 490 190 H 560 V 265 H 880 V 320" stroke="#c62828"/>
+      <path d="M 110 258 H 50 V 920 H 1100 V 500 H 1030" stroke="#263238"/>
+      <path d="M 490 394 H 560 M 660 394 H 700 V 420 H 750" stroke="#16845b"/>
+    </g>
+    <circle cx="490" cy="190" r="7" fill="#c62828" stroke="#fff" stroke-width="2"/>
+    <circle cx="110" cy="258" r="7" fill="#263238" stroke="#fff" stroke-width="2"/>
+    <circle cx="490" cy="394" r="7" fill="#16845b" stroke="#fff" stroke-width="2"/>
+    <rect x="560" y="381" width="100" height="26" rx="7" fill="#f4d8a6" stroke="#765c39" stroke-width="2"/>
+    <text x="610" y="374" text-anchor="middle" font-size="15" font-weight="bold" fill="#425466">330–470 Ω (recommended)</text>
+    <text x="610" y="439" text-anchor="middle" font-size="14" fill="#176a4b">Data from GP28</text>
+    <text x="740" y="250" text-anchor="middle" font-size="15" font-weight="bold" fill="#b3261e">USB 5 V via VBUS</text>
+    <text x="575" y="953" text-anchor="middle" font-size="16" font-weight="bold" fill="#263238">Common ground</text>
+    <text x="300" y="908" text-anchor="middle" font-size="15" fill="#425466">Pico and LEDs powered via USB</text>
+  </g>
+</svg>

@@ -33,14 +33,33 @@ This firmware is the **device side** of the project. It runs on the Pico W, driv
 
 ## Wiring
 
-Connect your NeoPixel strip to the Pico W:
+Both diagrams show the Pico W from above, with USB at the top. Disconnect
+power before soldering.
 
-- **LED Data**: GPIO 28 (configurable in config.json)
-- **LED 5V**: External 5V power supply
-- **LED GND**: Common ground with Pico W
-- **Pico W**: USB power or 5V via VSYS
+### Option 1: External LED power supply
 
-**Important**: For strips with more than ~10 LEDs, use an external 5V power supply. Connect grounds together.
+![Pico W top-view wiring diagram showing physical pin numbers and NeoPixel connections](wiring.svg)
+
+- **GP28 (pin 34)** → strip DIN; **GND (pin 3)** → strip and supply GND.
+- Supply the strip with 5 V from a suitably rated external supply; power the
+  Pico separately via USB. For VSYS power, see the
+  [datasheet](https://datasheets.raspberrypi.com/picow/pico-w-datasheet.pdf)
+  and prevent USB backfeeding.
+
+### Option 2: LED power from Pico USB
+
+![Pico W top-view wiring diagram showing a NeoPixel strip powered from USB via VBUS](wiring-usb-power.svg)
+
+- **VBUS (pin 40)** → strip +5V; **GP28 (pin 34)** → DIN;
+  **GND (pin 3)** → GND. Do not use 3V3(OUT) for the strip.
+- USB power, cable, Pico and connections must support the combined maximum
+  current. Do not attach a separate strip supply: it can backfeed USB.
+
+For both options, connect DIN at the strip's input end. GP28 is the default
+GPIO in `config.json`. A 330–470 Ω resistor near DIN is recommended, not
+mandatory. For reliable 5 V data levels, use a 5 V-powered 3.3 V-compatible
+level shifter (e.g. 74AHCT125, not shown), with common ground and the resistor
+between its output and DIN.
 
 ## Installation
 
