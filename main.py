@@ -11,6 +11,7 @@ from network_manager import NetworkManager
 from api_server import APIServer
 from mdns_service import MDNSResponder
 from version import VERSION
+from state_store import StateStore
 
 # Initialize logger
 logger = Logger("Main")
@@ -49,6 +50,7 @@ def main():
         # Load configuration
         logger.info("Loading configuration...")
         config = Config()
+        state_store = StateStore(enabled=config.get("neopixel", "restore_last_state", True) is True)
 
         # Initialize NeoPixel controller
         logger.info("Initializing NeoPixel controller...")
@@ -89,8 +91,13 @@ def main():
             time.sleep(10)  # Show error for 10 seconds
             return
 
-        # WiFi connected - show ready
-        neopixel.show_status("ready")
+        # Restore only after connecting, without flashing the white ready state.
+        if not state_store.restore(neopixel):
+            neopixel.show_status("ready")
+        try:
+            state_store.save(neopixel)
+        except OSError as e:
+            logger.error("Failed to save startup state: {}".format(e))
 
         # Get device info
         device_info = {
@@ -107,7 +114,7 @@ def main():
         # Initialize API server
         logger.info("Starting API server...")
         api_port = int(config.get("api", "port") or 80)
-        api_server = APIServer(neopixel, device_info, api_port, network_mgr)
+        api_server = APIServer(neopixel, device_info, api_port, network_mgr, state_store)
 
         if not api_server.start():
             logger.error("Failed to start API server")
@@ -150,6 +157,13 @@ def main():
             try:
                 # Handle API requests (Core 0)
                 api_server.handle_requests()
+                if neopixel.persistent_state_changed:
+                    neopixel.persistent_state_changed = False
+                    try:
+                        api_server.save_state()
+                    except Exception:
+                        neopixel.persistent_state_changed = True
+                        raise
 
                 # Service the mDNS responder (non-blocking)
                 if mdns:

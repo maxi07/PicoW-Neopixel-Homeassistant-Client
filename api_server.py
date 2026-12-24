@@ -12,12 +12,13 @@ logger = Logger("API")
 
 
 class APIServer:
-    def __init__(self, neopixel_controller, device_info, port=80, network_mgr=None):
+    def __init__(self, neopixel_controller, device_info, port=80, network_mgr=None, state_store=None):
         """Initialize API server"""
         self.controller = neopixel_controller
         self.device_info = device_info
         self.port = port
         self.network_mgr = network_mgr
+        self.state_store = state_store
         self.socket = None
         self.running = False
 
@@ -200,10 +201,20 @@ class APIServer:
                 except Exception as e:
                     logger.error("Failed to close log file: {}".format(e))
 
+    def _get_state(self):
+        state = self.controller.get_state()
+        if self.state_store is not None:
+            state["restore_last_state"] = self.state_store.enabled
+        return state
+
+    def save_state(self, enabled=None):
+        if self.state_store is not None:
+            self.state_store.save(self.controller, enabled)
+
     def _handle_get_state(self, client):
         """Handle state request"""
         try:
-            state = self.controller.get_state()
+            state = self._get_state()
             # Add WiFi diagnostics to state if network_mgr is available
             if self.network_mgr and "diagnostics" in state:
                 state["diagnostics"]["wifi_rssi"] = self.network_mgr.get_rssi()
@@ -241,7 +252,8 @@ class APIServer:
                 "supports_rgb": True,
                 "supports_rgbw": self.controller.rgbw,
                 "supports_brightness": True,
-                "supports_play_once": True
+                "supports_play_once": True,
+                "supports_state_restore": self.state_store is not None
             },
             "diagnostics": {
                 "estimated_current_ma": self.controller.get_estimated_current_ma(),
@@ -275,6 +287,12 @@ class APIServer:
                 self._send_response(client, 400, {"error": "Invalid JSON"})
                 return
             logger.debug("Control command received: {}".format(json.dumps(command)))
+            restore_enabled = command.get("restore_last_state")
+            if "restore_last_state" in command:
+                if type(restore_enabled) is not bool or self.state_store is None:
+                    logger.warning("Invalid or unsupported restore_last_state setting")
+                    self._send_response(client, 400, {"error": "restore_last_state must be a supported boolean setting"})
+                    return
 
             # Handle one-shot animation (exclusive — returns immediately)
             if "play_once" in command:
@@ -286,9 +304,13 @@ class APIServer:
                     color_tuple = (color.get("r", 255), color.get("g", 0), color.get("b", 0))
                 logger.debug("Playing one-shot: {} (speed: {})".format(effect, speed))
                 self.controller.play_once(effect, speed, color_tuple)
-                state = self.controller.get_state()
+                self.save_state(restore_enabled)
+                state = self._get_state()
                 self._send_response(client, 200, {"success": True, "state": state})
                 return
+
+            if any(key in command for key in ("power", "brightness", "speed", "color", "progress", "effect")):
+                self.controller.cancel_one_shot()
 
             # Process command
             if "power" in command:
@@ -347,7 +369,8 @@ class APIServer:
                 self.controller.set_effect(effect, speed)
 
             # Return updated state
-            state = self.controller.get_state()
+            self.save_state(restore_enabled)
+            state = self._get_state()
             logger.debug("Control successful, new state: is_on={}, brightness={}, effect={}".format(
                 state.get('is_on'),
                 state.get('brightness'),

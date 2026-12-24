@@ -114,6 +114,8 @@ class NeoPixelController:
             self._one_shot_active = False
             self._one_shot_steps_remaining = 0
             self._saved_state = None
+            self._state_lock = _thread.allocate_lock()
+            self.persistent_state_changed = False
 
             # Transition effect state
             self._transition_from_color = self.COLOR_OFF
@@ -204,16 +206,17 @@ class NeoPixelController:
                         continue
 
                     # --- Advance float position every frame ---
-                    old_step = self.effect_step
-                    self._effect_pos_f += self._speed_inc
-                    self.effect_step = int(self._effect_pos_f)
+                    with self._state_lock:
+                        old_step = self.effect_step
+                        self._effect_pos_f += self._speed_inc
+                        self.effect_step = int(self._effect_pos_f)
 
-                    # One-shot tracking (count integer steps advanced)
-                    steps_advanced = self.effect_step - old_step
-                    if self._one_shot_active and steps_advanced > 0:
-                        self._one_shot_steps_remaining -= steps_advanced
-                        if self._one_shot_steps_remaining <= 0:
-                            self._restore_state()
+                        # One-shot tracking (count integer steps advanced)
+                        steps_advanced = self.effect_step - old_step
+                        if self._one_shot_active and steps_advanced > 0:
+                            self._one_shot_steps_remaining -= steps_advanced
+                            if self._one_shot_steps_remaining <= 0:
+                                self._finish_one_shot()
 
                     # --- Render every frame at ~60 FPS ---
                     self._render_effect()
@@ -458,6 +461,7 @@ class NeoPixelController:
 
     def play_once(self, effect, speed=50, color=None):
         """Play an effect once, then restore the previous state."""
+        self._state_lock.acquire()
         try:
             # Only save state if not already in one-shot mode
             if not self._one_shot_active:
@@ -496,6 +500,8 @@ class NeoPixelController:
             logger.info("One-shot started: {} ({} steps)".format(effect, self._one_shot_steps_remaining))
         except Exception as e:
             logger.error("Failed to start one-shot: {}".format(e))
+        finally:
+            self._state_lock.release()
 
     # Effects whose end state is "all LEDs lit in the effect color"
     FILL_EFFECTS = {EFFECT_FILL_MIDDLE_OUT, EFFECT_FILL_OUTSIDE_IN,
@@ -504,6 +510,32 @@ class NeoPixelController:
     # Effects whose end state is "all LEDs off"
     UNFILL_EFFECTS = {EFFECT_UNFILL_MIDDLE_OUT, EFFECT_UNFILL_OUTSIDE_IN}
 
+    def _restore_saved_state(self):
+        """Restore the normal state while holding the state lock."""
+        if self._saved_state:
+            self.is_on = self._saved_state['is_on']
+            self.current_effect = self._saved_state['effect']
+            self.current_color = self._saved_state['color']
+            self.effect_color = self._saved_state['effect_color']
+            self.brightness = self._saved_state['brightness']
+            self.effect_speed = self._saved_state['effect_speed']
+            self._speed_inc = self._saved_state['_speed_inc']
+            self.update_interval = self._saved_state['update_interval']
+            self.step_size = self._saved_state['step_size']
+
+    def cancel_one_shot(self):
+        """Return to normal state before applying a regular light command."""
+        with self._state_lock:
+            if not self._one_shot_active:
+                return
+            self._restore_saved_state()
+            self._saved_state = None
+            self._one_shot_active = False
+            self._one_shot_steps_remaining = 0
+            self.effect_step = 0
+            self._effect_pos_f = 0.0
+            self._needs_refresh = True
+
     def _restore_state(self):
         """Determine end state after one-shot animation based on effect type.
 
@@ -511,6 +543,13 @@ class NeoPixelController:
         - Unfill effects → turn off (LEDs stay dark)
         - All others     → restore to the state before the one-shot started
         """
+        with self._state_lock:
+            self._finish_one_shot()
+
+    def _finish_one_shot(self):
+        """Complete the current one-shot while holding the state lock."""
+        if not self._one_shot_active:
+            return
         try:
             finished_effect = self.current_effect
 
@@ -537,22 +576,14 @@ class NeoPixelController:
 
             else:
                 # All other effects → restore previous state completely
-                if self._saved_state:
-                    self.is_on = self._saved_state['is_on']
-                    self.current_effect = self._saved_state['effect']
-                    self.current_color = self._saved_state['color']
-                    self.effect_color = self._saved_state['effect_color']
-                    self.brightness = self._saved_state['brightness']
-                    self.effect_speed = self._saved_state['effect_speed']
-                    self._speed_inc = self._saved_state['_speed_inc']
-                    self.update_interval = self._saved_state['update_interval']
-                    self.step_size = self._saved_state['step_size']
+                self._restore_saved_state()
                 self._needs_refresh = True
                 logger.info("One-shot complete, state restored")
 
             self._saved_state = None
             self._one_shot_active = False
             self._one_shot_steps_remaining = 0
+            self.persistent_state_changed = True
         except Exception as e:
             logger.error("Failed to restore state: {}".format(e))
 
@@ -614,11 +645,15 @@ class NeoPixelController:
     def _effect_breathing(self):
         """Breathing effect (pulsing brightness)"""
         breath = (math.sin(self._effect_pos_f / 20.0) + 1) / 2  # 0-1
-        temp_brightness = self.brightness
-        self.brightness = int(breath * temp_brightness)
-        self._set_all(self.effect_color)
+        factor = int(breath * self.brightness) / 100.0
+        color = (
+            int(self.effect_color[0] * factor),
+            int(self.effect_color[1] * factor),
+            int(self.effect_color[2] * factor),
+        )
+        for i in range(self.num_leds):
+            self.strip[i] = color
         self._show()
-        self.brightness = temp_brightness
 
     def _effect_twinkle(self):
         """Twinkle/sparkle effect with smooth LED fading"""
@@ -1110,6 +1145,51 @@ class NeoPixelController:
             logger.info("Progress set to {}%".format(self.progress_value))
         except Exception as e:
             logger.error("Failed to set progress: {}".format(e))
+
+    def get_persistent_state(self):
+        """Snapshot normal state, excluding temporary one-shot animations."""
+        with self._state_lock:
+            saved = self._saved_state if self._one_shot_active else None
+            return {
+                "is_on": saved["is_on"] if saved else self.is_on,
+                "effect": saved["effect"] if saved else self.current_effect,
+                "color": list(saved["color"] if saved else self.current_color),
+                "effect_color": list(saved["effect_color"] if saved else self.effect_color),
+                "brightness": saved["brightness"] if saved else self.brightness,
+                "speed": saved["effect_speed"] if saved else self.effect_speed,
+                "progress": self.progress_value,
+            }
+
+    def restore_persistent_state(self, state):
+        """Validate a saved snapshot completely before replacing live state."""
+        if type(state["is_on"]) is not bool:
+            raise ValueError("Invalid saved power state")
+        effect = state["effect"]
+        if not isinstance(effect, str) or getattr(self, "EFFECT_" + effect.upper(), None) != effect:
+            raise ValueError("Invalid saved effect")
+        for key, maximum, minimum in (("brightness", 100, 0), ("speed", 100, 1), ("progress", 100, 0)):
+            if type(state[key]) not in (int, float) or not minimum <= state[key] <= maximum:
+                raise ValueError("Invalid saved {}".format(key))
+        for key in ("color", "effect_color"):
+            color = state[key]
+            if not isinstance(color, (list, tuple)) or len(color) != 3:
+                raise ValueError("Invalid saved {}".format(key))
+            if any(type(channel) not in (int, float) or not 0 <= channel <= 255 for channel in color):
+                raise ValueError("Invalid saved {}".format(key))
+
+        self.is_on = False
+        self.current_effect = effect
+        self.current_color = tuple(state["color"])
+        self.effect_color = tuple(state["effect_color"])
+        self.brightness = state["brightness"]
+        self._calc_speed_params(state["speed"])
+        self.progress_value = state["progress"]
+        self._progress_display = float(self.progress_value)
+        self._progress_snap = True
+        self.effect_step = 0
+        self._effect_pos_f = 0.0
+        self.is_on = state["is_on"]
+        self._needs_refresh = True
 
     def get_state(self):
         """Get current state for reporting to Home Assistant"""

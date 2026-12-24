@@ -11,7 +11,8 @@
         "pin": 28,
         "num_leds": 64,
         "brightness": 100,
-        "rgbw": false
+        "rgbw": false,
+        "restore_last_state": true
     },
     "api": {
         "port": 80
