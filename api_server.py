@@ -69,11 +69,37 @@ class APIServer:
         """Handle individual client request"""
         try:
             # Read request
-            request = client.recv(1024).decode('utf-8')
+            request = client.recv(1024)
 
             if not request:
                 client.close()
                 return
+            while b"\r\n\r\n" not in request:
+                if len(request) >= 4096:
+                    raise ValueError("Request headers too large")
+                chunk = client.recv(min(1024, 4096 - len(request)))
+                if not chunk:
+                    raise ValueError("Incomplete request headers")
+                request += chunk
+
+            headers, body = request.split(b"\r\n\r\n", 1)
+            content_length = None
+            for header in headers.split(b"\r\n")[1:]:
+                name, separator, value = header.partition(b":")
+                if separator and name.strip().lower() == b"content-length":
+                    if content_length is not None:
+                        raise ValueError("Duplicate Content-Length")
+                    content_length = int(value.strip())
+                    if not 0 <= content_length <= 4096:
+                        raise ValueError("Invalid Content-Length")
+            if content_length is not None:
+                while len(body) < content_length:
+                    chunk = client.recv(min(1024, content_length - len(body)))
+                    if not chunk:
+                        raise ValueError("Incomplete request body")
+                    body += chunk
+                body = body[:content_length]
+            request = (headers + b"\r\n\r\n" + body).decode("utf-8")
 
             # Parse HTTP request
             lines = request.split('\r\n')
@@ -106,6 +132,9 @@ class APIServer:
             else:
                 self._send_response(client, 404, {"error": "Not found"})
 
+        except ValueError as e:
+            logger.warning("Invalid request: {}".format(e))
+            self._send_response(client, 400, {"error": str(e)})
         except Exception as e:
             logger.error("Client handling error: {}".format(e))
             try:
@@ -352,11 +381,11 @@ class APIServer:
                 # Set effect color if provided
                 if "color" in command:
                     color = command["color"]
-                    self.controller.effect_color = (
+                    self.controller.set_color_only((
                         color.get("r", 255),
                         color.get("g", 0),
                         color.get("b", 0)
-                    )
+                    ))
                     logger.debug("Setting effect '{}' with speed {} and color RGB({},{},{})".format(
                         effect, speed,
                         color.get("r", 255),

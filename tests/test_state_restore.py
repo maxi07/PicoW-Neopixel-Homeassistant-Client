@@ -91,6 +91,89 @@ class StateRestoreTests(unittest.TestCase):
         controller._render_effect()
         controller.strip.write.assert_not_called()
 
+    def test_effect_color_matches_response_rendering_and_restored_state(self):
+        for effect in ("static", "breathing", "progress_bar"):
+            with self.subTest(effect=effect):
+                self.control({"color": {"r": 40, "g": 5, "b": 0}})
+                expected = {"r": 0, "g": 12, "b": 60}
+                state = self.control({
+                    "effect": effect, "color": expected, "brightness": 100,
+                })["state"]
+                self.assertEqual(state["color"], expected)
+                self.assertEqual(self.controller.current_color, (0, 12, 60))
+                self.assertEqual(self.controller.effect_color, (0, 12, 60))
+                controller, _, restored = self.restarted()
+                self.assertTrue(restored)
+                self.assertEqual(controller.get_state()["color"], expected)
+                if effect == "static":
+                    controller._render_effect()
+                    controller.strip.__setitem__.assert_any_call(0, (0, 12, 60))
+
+    def test_legacy_snapshot_reports_the_color_used_by_its_renderer(self):
+        self.controller.set_color(40, 5, 0)
+        snapshot = dict(
+            self.controller.get_persistent_state(),
+            effect="breathing", effect_color=[0, 12, 60],
+        )
+        self.controller.restore_persistent_state(snapshot)
+        self.store.save(self.controller)
+        controller, _, restored = self.restarted()
+        self.assertTrue(restored)
+        controller._effect_pos_f = 0
+        controller._render_effect()
+        controller.strip.__setitem__.assert_any_call(0, (0, 6, 30))
+        self.assertEqual(controller.get_state()["color"], {"r": 0, "g": 12, "b": 60})
+
+    def test_one_shot_reports_live_state_without_changing_recovery_snapshot(self):
+        self.control({"color": {"r": 40, "g": 5, "b": 0}})
+        self.control({"power": "off"})
+        expected = self.controller.get_persistent_state()
+        state = self.control({
+            "play_once": "breathing", "speed": 17,
+            "color": {"r": 0, "g": 12, "b": 60},
+        })["state"]
+        self.assertTrue(state["is_on"])
+        self.assertTrue(state["one_shot_active"])
+        self.assertEqual(state["effect"], "breathing")
+        self.assertEqual(state["speed"], 17)
+        self.assertEqual(state["color"], {"r": 0, "g": 12, "b": 60})
+        self.assertEqual(self.controller.get_persistent_state(), expected)
+        self.controller._restore_state()
+        self.assertFalse(self.controller.get_state()["is_on"])
+        self.assertEqual(self.controller.get_state()["color"], {"r": 40, "g": 5, "b": 0})
+
+    def test_fragmented_control_request_is_applied_only_after_complete_body(self):
+        body = json.dumps({"color": {"r": 0, "g": 12, "b": 60}}).encode()
+        request = (
+            b"POST /control HTTP/1.1\r\nContent-Type: application/json\r\n"
+            + "Content-Length: {}\r\n\r\n".format(len(body)).encode()
+        )
+        for chunks in (
+            [request, body],
+            [request[:12], request[12:], body[:5], body[5:]],
+        ):
+            with self.subTest(chunks=len(chunks)):
+                self.controller.set_color(40, 5, 0)
+                client = Client()
+                client.recv = Mock(side_effect=chunks)
+                self.server._handle_client(client)
+                self.assertIn(b"HTTP/1.1 200 ", client.output)
+                self.assertEqual(self.controller.current_color, (0, 12, 60))
+
+    def test_incomplete_or_invalid_content_length_does_not_apply_command(self):
+        body = b'{"power":"on"}'
+        for length in ("100", "-1", "invalid", "100000"):
+            with self.subTest(length=length):
+                request = (
+                    "POST /control HTTP/1.1\r\nContent-Length: {}\r\n\r\n".format(length).encode()
+                    + body
+                )
+                client = Client()
+                client.recv = Mock(side_effect=[request, b""])
+                self.server._handle_client(client)
+                self.assertIn(b"HTTP/1.1 400 ", client.output)
+                self.assertFalse(self.controller.is_on)
+
     def test_preference_survives_restart_and_reenabling_saves_current_state(self):
         self.control({"color": {"r": 20, "g": 30, "b": 40}})
         result = self.control({"restore_last_state": False})
