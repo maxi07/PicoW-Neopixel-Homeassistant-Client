@@ -158,8 +158,12 @@ def main():
                 # Handle API requests (Core 0)
                 api_server.handle_requests()
                 if neopixel.persistent_state_changed:
-                    api_server.save_state()
                     neopixel.persistent_state_changed = False
+                    try:
+                        api_server.save_state()
+                    except Exception:
+                        neopixel.persistent_state_changed = True
+                        raise
 
                 # Service the mDNS responder (non-blocking)
                 if mdns:

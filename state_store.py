@@ -17,6 +17,7 @@ class StateStore:
             if (
                 not isinstance(document, dict)
                 or type(document.get("restore_last_state")) is not bool
+                or "state" not in document
                 or not isinstance(document.get("state"), (dict, type(None)))
             ):
                 raise ValueError("Invalid saved state document")

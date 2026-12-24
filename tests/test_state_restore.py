@@ -163,7 +163,12 @@ class StateRestoreTests(unittest.TestCase):
         controller, _, restored = self.restarted()
         self.assertFalse(restored)
         self.assertEqual(controller.current_color, controller.COLOR_READY)
-        for content in ('{"partial":', '{"restore_last_state": "yes", "state": null}'):
+        for content in (
+            '{"partial":',
+            '{"restore_last_state": "yes", "state": null}',
+            '{"restore_last_state": true}',
+            '{"restore_last_state": false}',
+        ):
             with self.subTest(content=content):
                 pathlib.Path(self.path).write_text(content)
                 with patch("state_store.logger") as logger:
@@ -204,7 +209,7 @@ class StateRestoreTests(unittest.TestCase):
         self.assertEqual(observed_brightness, [37])
         self.assertEqual(self.controller.brightness, 7)
 
-    def run_boot(self, connected):
+    def run_boot(self, connected, server=None):
         modules = {
             "network_manager": types.SimpleNamespace(NetworkManager=Mock()),
             "mdns_service": types.SimpleNamespace(MDNSResponder=Mock()),
@@ -221,21 +226,26 @@ class StateRestoreTests(unittest.TestCase):
         controller.show_status = Mock(wraps=controller.show_status)
         network = Mock()
         network.connect.side_effect = lambda: events.append("wifi") or connected
-        server = Mock()
+        if server is None:
+            server = Mock()
+            server.handle_requests.side_effect = KeyboardInterrupt
+        server.controller = controller
         server.start.side_effect = lambda: events.append("api") or True
-        server.handle_requests.side_effect = KeyboardInterrupt
         config = Mock()
         config.get.side_effect = lambda section, key, default=None: (
             "test" if (section, key) == ("wifi", "ssid") else default
         )
         store = Mock(wraps=self.store)
         store.restore.side_effect = lambda target: events.append("restore") or self.store.restore(target)
+        clock = Mock()
+        clock.ticks_ms.return_value = 0
+        clock.ticks_diff.return_value = 0
         with patch.multiple(
             main, Config=Mock(return_value=config), StateStore=Mock(return_value=store),
             NeoPixelController=Mock(return_value=controller),
             NetworkManager=Mock(return_value=network), APIServer=Mock(return_value=server),
             MDNSResponder=Mock(return_value=Mock(start=Mock(return_value=False))),
-            time=Mock(), logger=Mock(),
+            time=clock, logger=Mock(),
         ):
             main.main()
         return events, controller, store
@@ -253,6 +263,62 @@ class StateRestoreTests(unittest.TestCase):
         store.restore.assert_not_called()
         store.save.assert_not_called()
         controller.show_status.assert_called_once_with("error")
+
+    def test_completion_during_save_remains_pending_for_next_loop(self):
+        server = Mock()
+        requests = 0
+        saved_colors = []
+
+        def handle_request():
+            nonlocal requests
+            requests += 1
+            controller = server.controller
+            if requests == 1:
+                controller.play_once("fill_middle_out", color=(12, 34, 56))
+                controller._restore_state()
+                controller.play_once("fill_outside_in", color=(77, 88, 99))
+            elif requests == 3:
+                raise KeyboardInterrupt
+
+        def save_state():
+            self.store.save(server.controller)
+            saved_colors.append(self.store._document["state"]["color"])
+            if len(saved_colors) == 1:
+                server.controller._restore_state()
+
+        server.handle_requests.side_effect = handle_request
+        server.save_state.side_effect = save_state
+        self.run_boot(connected=True, server=server)
+        self.assertEqual(saved_colors, [[12, 34, 56], [77, 88, 99]])
+        controller, _, restored = self.restarted()
+        self.assertTrue(restored)
+        self.assertEqual(controller.current_color, (77, 88, 99))
+
+    def test_failed_completion_save_remains_pending_until_success(self):
+        server = Mock()
+        requests = 0
+
+        def handle_request():
+            nonlocal requests
+            requests += 1
+            if requests == 1:
+                server.controller.play_once("fill_middle_out", color=(12, 34, 56))
+                server.controller._restore_state()
+            elif requests == 3:
+                raise KeyboardInterrupt
+
+        def save_state():
+            if server.save_state.call_count == 1:
+                raise OSError("Write failed")
+            self.store.save(server.controller)
+
+        server.handle_requests.side_effect = handle_request
+        server.save_state.side_effect = save_state
+        self.run_boot(connected=True, server=server)
+        self.assertEqual(server.save_state.call_count, 2)
+        controller, _, restored = self.restarted()
+        self.assertTrue(restored)
+        self.assertEqual(controller.current_color, (12, 34, 56))
 
 
 if __name__ == "__main__":
