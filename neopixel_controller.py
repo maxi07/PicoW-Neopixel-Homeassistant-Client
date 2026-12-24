@@ -1200,37 +1200,22 @@ class NeoPixelController:
             "free_memory": gc.mem_free(),
         }
 
-        # During one-shot, report the saved (persistent) state
-        if self._one_shot_active and self._saved_state:
-            return {
-                "is_on": self._saved_state['is_on'],
-                "effect": self._saved_state['effect'],
-                "brightness": self._saved_state['brightness'],
-                "speed": self._saved_state['effect_speed'],
-                "color": {
-                    "r": self._saved_state['color'][0],
-                    "g": self._saved_state['color'][1],
-                    "b": self._saved_state['color'][2]
-                },
+        with self._state_lock:
+            # Older saved states can have different static and effect colors.
+            color = self.current_color if self.current_effect == self.EFFECT_STATIC else self.effect_color
+            state = {
+                "is_on": self.is_on,
+                "effect": self.current_effect,
+                "brightness": self.brightness,
+                "speed": self.effect_speed,
+                "color": {"r": color[0], "g": color[1], "b": color[2]},
                 "progress": self.progress_value,
-                "one_shot_active": True,
-                "one_shot_effect": self.current_effect,
+                "one_shot_active": self._one_shot_active,
                 "diagnostics": diagnostics,
             }
-        return {
-            "is_on": self.is_on,
-            "effect": self.current_effect,
-            "brightness": self.brightness,
-            "speed": self.effect_speed,
-            "color": {
-                "r": self.current_color[0],
-                "g": self.current_color[1],
-                "b": self.current_color[2]
-            },
-            "progress": self.progress_value,
-            "one_shot_active": False,
-            "diagnostics": diagnostics,
-        }
+            if self._one_shot_active:
+                state["one_shot_effect"] = self.current_effect
+            return state
 
     def get_estimated_current_ma(self):
         """Estimate current draw in mA based on LED state.

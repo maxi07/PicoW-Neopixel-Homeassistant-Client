@@ -237,6 +237,19 @@ Control the LED strip. Request body examples:
 The current preference is returned as `restore_last_state` in `/state` and
 control responses. `/info` advertises `supports_state_restore`.
 
+`/state` and successful control responses report the live power, effect and
+configured RGB color used by the renderer, including temporary one-shot effects.
+Recovery still saves the underlying normal state, not the temporary animation.
+For rainbow/fade and transitions, RGB describes the configured base/target color,
+not every individual pixel or animation frame. Existing saved states with
+different static and effect colors remain supported without changing their output.
+
+Color commands that also select an effect update both static and effect colors.
+HTTP requests are assembled through their declared `Content-Length` before
+applying a command, even when headers and JSON arrive in separate TCP packets.
+Headers and request bodies are each limited to 4096 bytes; incomplete or invalid
+requests are rejected without applying light controls.
+
 **Turn on/off:**
 ```json
 {"power": "on"}
