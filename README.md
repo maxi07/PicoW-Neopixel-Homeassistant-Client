@@ -23,6 +23,7 @@ This firmware is the **device side** of the project. It runs on the Pico W, driv
 - **Multiple Effects**: 8 built-in LED effects (rainbow, fade, chase, breathing, twinkle, scanner, strobe, static)
 - **Logging**: Comprehensive logging system with file output for warnings and errors
 - **Easy Configuration**: JSON-based configuration for WiFi and hardware settings
+- **Power-loss Recovery**: Restore the last normal LED state after WiFi connects, configurable from Home Assistant
 
 ## Hardware Requirements
 
@@ -92,6 +93,7 @@ mpremote connect /dev/ttyACM0 fs cp config.json :
 pip install adafruit-ampy
 ampy --port /dev/ttyACM0 put main.py
 ampy --port /dev/ttyACM0 put config_loader.py
+ampy --port /dev/ttyACM0 put state_store.py
 ampy --port /dev/ttyACM0 put logger.py
 ampy --port /dev/ttyACM0 put network_manager.py
 ampy --port /dev/ttyACM0 put neopixel_controller.py
@@ -118,7 +120,8 @@ Edit `config.json` on the Pico W with your settings:
         "pin": 28,
         "num_leds": 64,
         "brightness": 100,
-        "rgbw": false
+        "rgbw": false,
+        "restore_last_state": true
     },
     "api": {
         "port": 80
@@ -135,6 +138,7 @@ Edit `config.json` on the Pico W with your settings:
 - `neopixel.num_leds`: Number of LEDs in your strip (default: 64)
 - `neopixel.brightness`: Default brightness 0-100 (default: 100)
 - `neopixel.rgbw`: Set to `true` for RGBW strips; shared RGB intensity is routed through the white channel (default: `false`)
+- `neopixel.restore_last_state`: Initial restore preference (default: `true`). Once saved, the Home Assistant/device preference in `state.json` takes precedence.
 - `api.port`: HTTP API port (default: 80)
 
 ### 4. Run
@@ -152,8 +156,37 @@ The LED strip shows different patterns during startup:
 - **Rainbow Sweep**: Boot animation
 - **Pulsing Blue**: Connecting to WiFi
 - **Solid Red**: Error (check logs.txt)
-- **Solid White**: Successfully connected and ready
+- **Restored state**: After WiFi connects, restore power, color, brightness, continuous effect, speed and progress (enabled by default). Continuous effects restart from the beginning.
+- **Solid White**: Successfully connected when restoration is disabled or no valid saved state exists
 - **Off**: Waiting for commands
+
+### Power-loss recovery
+
+Home Assistant exposes a configuration switch, **Restore last state after power
+loss**. Both the switch and the LED state are stored on the Pico, so recovery
+works even when Home Assistant is offline. The blue WiFi animation remains
+unchanged; restoration happens only after a successful connection, without an
+intermediate white flash.
+
+Changed control states are saved atomically before a successful API response;
+identical commands and animation frames do not cause writes. Disabling recovery
+stops LED-state writes and restores the previous white startup behavior.
+Re-enabling it saves the current state immediately. Frequent changing commands
+(for example continuous progress updates) still cause flash writes.
+
+Temporary one-shot effects are not resumed after a restart: their normal
+underlying state is restored. Completed fill/transition and unfill effects save
+their resulting on/off state from the main loop. A missing or corrupt saved state
+falls back to white; corrupt data is logged.
+
+Do not overwrite or delete `state.json` when updating firmware. It is generated
+automatically; WiFi credentials remain in the separate `config.json`.
+
+When upgrading to firmware **1.4**, upload the updated Python modules, including
+the new `state_store.py`, and reboot the Pico. Existing `config.json` files work
+unchanged: recovery is enabled by default. Update the Home Assistant integration
+to **1.4.0** for its configuration switch. The firmware also works with older
+integration versions, but they do not expose the switch.
 
 ## API Endpoints
 
@@ -192,6 +225,13 @@ Returns device capabilities and configuration:
 
 ### POST /control
 Control the LED strip. Request body examples:
+
+**Configure power-loss recovery (boolean, enabled by default):**
+```json
+{"restore_last_state": true}
+```
+The current preference is returned as `restore_last_state` in `/state` and
+control responses. `/info` advertises `supports_state_restore`.
 
 **Turn on/off:**
 ```json
@@ -328,4 +368,4 @@ Maximilian Krause
 
 ## Version
 
-1.0
+1.4
