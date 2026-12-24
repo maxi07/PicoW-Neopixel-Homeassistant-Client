@@ -179,6 +179,10 @@ underlying state is restored. Completed fill/transition and unfill effects save
 their resulting on/off state from the main loop. A missing or corrupt saved state
 falls back to white; corrupt data is logged.
 
+Normal light commands (power, brightness, color, effect, speed or progress)
+cancel a running one-shot before applying and saving the requested state.
+Changing only the recovery preference does not interrupt the one-shot.
+
 Do not overwrite or delete `state.json` when updating firmware. It is generated
 automatically; WiFi credentials remain in the separate `config.json`.
 

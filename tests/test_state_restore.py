@@ -4,6 +4,7 @@ import json
 import pathlib
 import sys
 import tempfile
+import threading
 import types
 import unittest
 from unittest.mock import MagicMock, Mock, patch
@@ -126,6 +127,133 @@ class StateRestoreTests(unittest.TestCase):
         self.assertTrue(restored)
         self.assertEqual(controller.get_persistent_state(), expected)
         self.assertFalse(controller._one_shot_active)
+
+    def test_new_one_shot_waits_for_previous_completion(self):
+        self.controller.set_color(12, 34, 56)
+        expected = self.controller.get_persistent_state()
+        self.controller.play_once("chase", color=(80, 0, 0))
+        completion_paused = threading.Event()
+        allow_completion = threading.Event()
+        setup_attempted = threading.Event()
+        allow_setup = threading.Event()
+        original_lock = self.controller._state_lock
+        original_tail = self.controller._get_effect_tail_length
+        errors = []
+
+        class ObservedLock:
+            def acquire(self, *args):
+                if threading.current_thread() is setup:
+                    setup_attempted.set()
+                return original_lock.acquire(*args)
+
+            def release(self):
+                original_lock.release()
+
+            def __enter__(self):
+                self.acquire()
+                return self
+
+            def __exit__(self, *args):
+                self.release()
+
+        class PausedState(dict):
+            def __getitem__(self, key):
+                if key == "is_on":
+                    completion_paused.set()
+                    if not allow_completion.wait(2):
+                        raise TimeoutError("Completion was not released")
+                return super().__getitem__(key)
+
+        def tail(effect):
+            setup_attempted.set()
+            if not allow_setup.wait(2):
+                raise TimeoutError("Setup was not released")
+            return original_tail(effect)
+
+        def run(function):
+            try:
+                function()
+            except Exception as error:
+                errors.append(error)
+
+        completion = threading.Thread(
+            target=run, args=(self.controller._restore_state,), daemon=True
+        )
+        setup = threading.Thread(
+            target=run,
+            args=(lambda: self.controller.play_once("twinkle", color=(0, 80, 0)),),
+            daemon=True,
+        )
+        self.controller._state_lock = ObservedLock()
+        self.controller._saved_state = PausedState(self.controller._saved_state)
+        self.controller._get_effect_tail_length = tail
+        completion.start()
+        try:
+            self.assertTrue(completion_paused.wait(2))
+            setup.start()
+            self.assertTrue(setup_attempted.wait(2))
+            allow_completion.set()
+            completion.join(2)
+        finally:
+            allow_completion.set()
+            allow_setup.set()
+            completion.join(2)
+            if setup.ident is not None:
+                setup.join(2)
+        self.assertFalse(completion.is_alive())
+        self.assertFalse(setup.is_alive())
+        self.assertEqual(errors, [])
+        self.assertTrue(self.controller._one_shot_active)
+        self.assertEqual(self.controller.current_effect, "twinkle")
+        self.assertEqual(self.controller.get_persistent_state(), expected)
+
+    def test_off_during_one_shot_cancels_it_and_survives_restart(self):
+        self.control({"color": {"r": 12, "g": 34, "b": 56}})
+        self.control({"play_once": "breathing", "speed": 1})
+        state = self.control({"power": "off"})["state"]
+        self.assertFalse(state["is_on"])
+        self.assertFalse(state["one_shot_active"])
+        controller, _, restored = self.restarted()
+        self.assertTrue(restored)
+        self.assertFalse(controller.is_on)
+        self.assertEqual(controller.current_effect, "static")
+        self.assertEqual(controller.current_color, (12, 34, 56))
+
+    def test_normal_controls_replace_one_shot_without_persisting_temporary_state(self):
+        cases = (
+            ({"brightness": 17}, {"brightness": 17}),
+            ({"speed": 27}, {"speed": 27}),
+            ({"progress": 63}, {"progress": 63}),
+            ({"color": {"r": 4, "g": 5, "b": 6}},
+             {"color": [4, 5, 6], "effect_color": [4, 5, 6]}),
+            ({"effect": "rainbow", "speed": 23}, {"effect": "rainbow", "speed": 23}),
+        )
+        for command, changes in cases:
+            with self.subTest(command=command):
+                self.control({
+                    "color": {"r": 12, "g": 34, "b": 56},
+                    "brightness": 40, "speed": 50, "progress": 0,
+                })
+                expected = dict(self.controller.get_persistent_state(), **changes)
+                self.control({"play_once": "twinkle", "speed": 1,
+                              "color": {"r": 99, "g": 0, "b": 0}})
+                state = self.control(command)["state"]
+                self.assertFalse(state["one_shot_active"])
+                controller, _, restored = self.restarted()
+                self.assertTrue(restored)
+                self.assertEqual(controller.get_persistent_state(), expected)
+
+    def test_restore_preference_alone_does_not_cancel_one_shot(self):
+        self.control({"color": {"r": 12, "g": 34, "b": 56}})
+        expected = self.controller.get_persistent_state()
+        self.control({"play_once": "chase", "speed": 1})
+        for enabled in (False, True):
+            state = self.control({"restore_last_state": enabled})["state"]
+            self.assertTrue(state["one_shot_active"])
+            self.assertEqual(state["restore_last_state"], enabled)
+        controller, _, restored = self.restarted()
+        self.assertTrue(restored)
+        self.assertEqual(controller.get_persistent_state(), expected)
 
     def test_one_shot_completion_saves_result_not_animation_frames(self):
         for effect, expected_on in (("fill_middle_out", True), ("unfill_outside_in", False)):

@@ -54,7 +54,7 @@ class JsonErrorTests(unittest.TestCase):
 
     def test_unrelated_error_is_not_mislabeled_invalid_json(self):
         client = FakeClient()
-        controller = types.SimpleNamespace(turn_on=lambda: 1 / 0)
+        controller = types.SimpleNamespace(turn_on=lambda: 1 / 0, cancel_one_shot=lambda: None)
         self.server.controller = controller
         self.server._handle_control(client, '{"power":"on"}')
         self.assertIn(b"HTTP/1.1 500 Internal Server Error", client.response)
@@ -64,7 +64,7 @@ class JsonErrorTests(unittest.TestCase):
     def test_client_handler_reports_original_exception(self):
         client = FakeClient()
         self.server._extract_body = lambda request: '{"power":"on"}'
-        self.server.controller = types.SimpleNamespace(turn_on=lambda: 1 / 0)
+        self.server.controller = types.SimpleNamespace(turn_on=lambda: 1 / 0, cancel_one_shot=lambda: None)
         client.recv = lambda size: b'POST /control HTTP/1.1\r\n\r\n{"power":"on"}'
         self.server._handle_client(client)
         self.assertIn(b"HTTP/1.1 500 Internal Server Error", client.response)

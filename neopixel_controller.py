@@ -206,16 +206,17 @@ class NeoPixelController:
                         continue
 
                     # --- Advance float position every frame ---
-                    old_step = self.effect_step
-                    self._effect_pos_f += self._speed_inc
-                    self.effect_step = int(self._effect_pos_f)
+                    with self._state_lock:
+                        old_step = self.effect_step
+                        self._effect_pos_f += self._speed_inc
+                        self.effect_step = int(self._effect_pos_f)
 
-                    # One-shot tracking (count integer steps advanced)
-                    steps_advanced = self.effect_step - old_step
-                    if self._one_shot_active and steps_advanced > 0:
-                        self._one_shot_steps_remaining -= steps_advanced
-                        if self._one_shot_steps_remaining <= 0:
-                            self._restore_state()
+                        # One-shot tracking (count integer steps advanced)
+                        steps_advanced = self.effect_step - old_step
+                        if self._one_shot_active and steps_advanced > 0:
+                            self._one_shot_steps_remaining -= steps_advanced
+                            if self._one_shot_steps_remaining <= 0:
+                                self._finish_one_shot()
 
                     # --- Render every frame at ~60 FPS ---
                     self._render_effect()
@@ -460,6 +461,7 @@ class NeoPixelController:
 
     def play_once(self, effect, speed=50, color=None):
         """Play an effect once, then restore the previous state."""
+        self._state_lock.acquire()
         try:
             # Only save state if not already in one-shot mode
             if not self._one_shot_active:
@@ -498,6 +500,8 @@ class NeoPixelController:
             logger.info("One-shot started: {} ({} steps)".format(effect, self._one_shot_steps_remaining))
         except Exception as e:
             logger.error("Failed to start one-shot: {}".format(e))
+        finally:
+            self._state_lock.release()
 
     # Effects whose end state is "all LEDs lit in the effect color"
     FILL_EFFECTS = {EFFECT_FILL_MIDDLE_OUT, EFFECT_FILL_OUTSIDE_IN,
@@ -506,6 +510,32 @@ class NeoPixelController:
     # Effects whose end state is "all LEDs off"
     UNFILL_EFFECTS = {EFFECT_UNFILL_MIDDLE_OUT, EFFECT_UNFILL_OUTSIDE_IN}
 
+    def _restore_saved_state(self):
+        """Restore the normal state while holding the state lock."""
+        if self._saved_state:
+            self.is_on = self._saved_state['is_on']
+            self.current_effect = self._saved_state['effect']
+            self.current_color = self._saved_state['color']
+            self.effect_color = self._saved_state['effect_color']
+            self.brightness = self._saved_state['brightness']
+            self.effect_speed = self._saved_state['effect_speed']
+            self._speed_inc = self._saved_state['_speed_inc']
+            self.update_interval = self._saved_state['update_interval']
+            self.step_size = self._saved_state['step_size']
+
+    def cancel_one_shot(self):
+        """Return to normal state before applying a regular light command."""
+        with self._state_lock:
+            if not self._one_shot_active:
+                return
+            self._restore_saved_state()
+            self._saved_state = None
+            self._one_shot_active = False
+            self._one_shot_steps_remaining = 0
+            self.effect_step = 0
+            self._effect_pos_f = 0.0
+            self._needs_refresh = True
+
     def _restore_state(self):
         """Determine end state after one-shot animation based on effect type.
 
@@ -513,7 +543,13 @@ class NeoPixelController:
         - Unfill effects → turn off (LEDs stay dark)
         - All others     → restore to the state before the one-shot started
         """
-        self._state_lock.acquire()
+        with self._state_lock:
+            self._finish_one_shot()
+
+    def _finish_one_shot(self):
+        """Complete the current one-shot while holding the state lock."""
+        if not self._one_shot_active:
+            return
         try:
             finished_effect = self.current_effect
 
@@ -540,16 +576,7 @@ class NeoPixelController:
 
             else:
                 # All other effects → restore previous state completely
-                if self._saved_state:
-                    self.is_on = self._saved_state['is_on']
-                    self.current_effect = self._saved_state['effect']
-                    self.current_color = self._saved_state['color']
-                    self.effect_color = self._saved_state['effect_color']
-                    self.brightness = self._saved_state['brightness']
-                    self.effect_speed = self._saved_state['effect_speed']
-                    self._speed_inc = self._saved_state['_speed_inc']
-                    self.update_interval = self._saved_state['update_interval']
-                    self.step_size = self._saved_state['step_size']
+                self._restore_saved_state()
                 self._needs_refresh = True
                 logger.info("One-shot complete, state restored")
 
@@ -559,8 +586,6 @@ class NeoPixelController:
             self.persistent_state_changed = True
         except Exception as e:
             logger.error("Failed to restore state: {}".format(e))
-        finally:
-            self._state_lock.release()
 
     # Effect implementations
 

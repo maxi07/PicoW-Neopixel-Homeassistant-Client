@@ -309,6 +309,9 @@ class APIServer:
                 self._send_response(client, 200, {"success": True, "state": state})
                 return
 
+            if any(key in command for key in ("power", "brightness", "speed", "color", "progress", "effect")):
+                self.controller.cancel_one_shot()
+
             # Process command
             if "power" in command:
                 if command["power"] == "on":
